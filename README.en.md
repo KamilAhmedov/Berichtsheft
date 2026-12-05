@@ -27,7 +27,7 @@ drifts, and three months end up being written in a single evening.
 
 This app makes it straightforward: pick a week, write it down, done. Calendar weeks and
 training years are derived automatically, missing weeks are surfaced, and a single click
-produces a PDF in the classic IHK style.
+produces a PDF that follows the BIBB model form for the training record.
 
 ## Screenshots
 
@@ -53,7 +53,7 @@ produces a PDF in the classic IHK style.
     <td width="50%"><img src="docs/screenshots/06-pdf-modern.png" alt="PDF output in the modern layout"></td>
   </tr>
   <tr>
-    <td align="center"><sub>PDF — classic layout, following the IHK form</sub></td>
+    <td align="center"><sub>PDF — classic layout, following the official model form</sub></td>
     <td align="center"><sub>PDF — modern layout, clearer typography</sub></td>
   </tr>
 </table>
@@ -61,16 +61,19 @@ produces a PDF in the classic IHK style.
 ## Features
 
 - **Two entry modes**: daily (one row per working day, with leave/sick/public holiday) or weekly prose
-- **Weekly reports** covering company work, vocational school and instruction — each with hours
+- **Weekly reports** covering company work, instruction and vocational school — hours per day, the weekly total is calculated
 - **ISO 8601 calendar weeks** — period and training year are calculated for you
 - **Gap detection** — past weeks without an entry are highlighted on the overview
-- **PDF export** in two layouts: *Classic* (sober, like the printed form) and *Modern*
+- **PDF export** in two layouts: *Classic* (sober, like the printed form) and *Modern* — a single week, one training year, the current selection or everything
+- **Every field of the model form** (BIBB recommendation No. 156): name, occupation, department, training week, record number, confirmation sentence and signature lines for apprentice and trainer; page numbers in the footer
 - **Snippets** for recurring tasks — write once, insert with a click
 - **Per-week status**: draft → submitted → signed
 - **Three languages**: Deutsch, English, Türkçe
 - **Light and dark theme**, optionally following the Windows setting
+- **Keyboard shortcuts**: Ctrl+1 to Ctrl+5 switches between sections
 - **Export and import** as a single JSON file — moving to another machine takes two steps
-- **Automatic backups** — the last ten states, listed in the app and restorable with one click
+- **Automatic backups** — on start-up whenever something changed; the last ten states are listed in the app and restorable with one click
+- **Self-repair** — if the database is damaged, the app sets the file aside and restores the newest usable backup instead of crashing
 - **German spell checking**, suggestions on right-click
 
 ## Privacy
@@ -100,8 +103,8 @@ Two files are published under [**Releases**](https://github.com/KamilAhmedov/Ber
 
 | File | Purpose |
 | --- | --- |
-| `Berichtsheft-Setup-1.1.0.exe` | Regular installer with Start menu and desktop shortcuts |
-| `Berichtsheft-1.1.0-portable.exe` | No installation — double-click to run, works from a USB stick |
+| `Berichtsheft-Setup-1.2.0.exe` | Regular installer with Start menu and desktop shortcuts |
+| `Berichtsheft-1.2.0-portable.exe` | No installation — double-click to run, works from a USB stick |
 
 > **About the Windows SmartScreen warning**
 > The installers are not signed with a paid certificate, so Windows shows
@@ -207,7 +210,7 @@ berichtsheft/
 │   ├── hooks/useApp    State, translations, notifications
 │   ├── i18n/           Dictionaries for de, en, tr
 │   └── lib/            Week logic and helpers
-└── scripts/            Generates the app icon without an image editor
+└── scripts/            App icon, self-test, checks for backups, PDF and UI
 ```
 
 The renderer has neither Node.js nor file access. Everything goes through the narrow
@@ -219,7 +222,8 @@ would mean replacing those functions only, without touching the interface.
 
 ## Planned
 
-- Selecting several weeks for a combined export
+- Free selection of individual weeks for a combined export
+- Hours per section in weekly reports
 - A monthly view as a third entry mode
 - Snippets scoped per training year instead of globally
 - macOS and Linux packages

@@ -26,7 +26,7 @@ Pratikte bu iş bir Word şablonuyla ya da kağıt defterle yürütülür. Hafta
 düzen bozulur, sonunda üç aylık kayıt bir gecede tamamlanmaya çalışılır.
 
 Bu uygulama işi sadeleştiriyor: haftayı seç, yaz, bitti. Takvim haftası ve eğitim yılı
-otomatik hesaplanır, eksik haftalar gösterilir, tek tuşla IHK tarzı PDF üretilir.
+otomatik hesaplanır, eksik haftalar gösterilir, tek tuşla BIBB örnek formunu esas alan bir PDF üretilir.
 
 ## Ekran görüntüleri
 
@@ -52,7 +52,7 @@ otomatik hesaplanır, eksik haftalar gösterilir, tek tuşla IHK tarzı PDF üre
     <td width="50%"><img src="docs/screenshots/06-pdf-modern.png" alt="Modern düzende PDF çıktısı"></td>
   </tr>
   <tr>
-    <td align="center"><sub>PDF — klasik düzen, IHK formunu esas alır</sub></td>
+    <td align="center"><sub>PDF — klasik düzen, resmi örnek formun yapısında</sub></td>
     <td align="center"><sub>PDF — modern düzen, net tipografi</sub></td>
   </tr>
 </table>
@@ -60,16 +60,19 @@ otomatik hesaplanır, eksik haftalar gösterilir, tek tuşla IHK tarzı PDF üre
 ## Özellikler
 
 - **İki kayıt biçimi**: günlük (her iş günü için bir satır; izin/raporlu/resmi tatil işaretlenebilir) veya haftalık metin
-- **Haftalık raporlar** — firmadaki çalışmalar, meslek okulu ve eğitimler, her biri saat bilgisiyle
+- **Haftalık raporlar** — firmadaki çalışmalar, eğitimler ve meslek okulu; saatler gün gün girilir, haftalık toplamı uygulama hesaplar
 - **ISO 8601 takvim haftası** — dönem ve eğitim yılı kendiliğinden hesaplanır
 - **Eksik hafta uyarısı** — geçmişte kalan boş haftalar genel bakışta anında görünür
-- **PDF çıktısı**, iki düzende: *Klasik* (basılı forma benzer) ve *Modern*
+- **PDF çıktısı**, iki düzende: *Klasik* (basılı forma benzer) ve *Modern* — tek hafta, bir eğitim yılı, o an görünenler ya da hepsi
+- **Örnek formdaki tüm alanlar** (BIBB tavsiyesi Nr. 156): ad, meslek, bölüm, eğitim haftası, kayıt numarası, onay cümlesi, stajyer ve eğitmen için imza alanları; alt bilgide sayfa numarası
 - **Hazır metinler** — tekrarlanan işleri bir kez yaz, tek tıkla ekle
 - **Hafta durumu**: Taslak → Teslim edildi → İmzalandı
 - **Üç dil**: Deutsch, English, Türkçe
 - **Açık ve koyu tema**, istenirse Windows ayarını takip eder
+- **Klavye kısayolları**: Ctrl+1 ile Ctrl+5 arası bölümler arasında geçiş yapar
 - **Dışa/içe aktarma** tek JSON dosyasıyla — başka bilgisayara taşımak iki adım
-- **Otomatik yedek** — son on hal; uygulama içinde listelenir, tek tıkla geri yüklenir
+- **Otomatik yedek** — açılışta, bir şey değiştiyse alınır; son on hal uygulama içinde listelenir, tek tıkla geri yüklenir
+- **Kendini onarma** — veritabanı bozulursa uygulama çökmek yerine dosyayı kenara alır ve en yeni sağlam yedeği geri yükler
 - **Almanca yazım denetimi** — sağ tıkla düzeltme önerisi
 
 ## Verilerim nerede?
@@ -102,8 +105,8 @@ sözlük indirir (Almanca ve İngilizce, bir kez, birkaç megabayt). Bu Chromium
 
 | Dosya | Ne işe yarar |
 | --- | --- |
-| `Berichtsheft-Setup-1.1.0.exe` | Normal kurulum — Başlat menüsüne ve masaüstüne kısayol ekler |
-| `Berichtsheft-1.1.0-portable.exe` | Kurulumsuz — çift tıkla çalışır, USB bellekten bile açılır |
+| `Berichtsheft-Setup-1.2.0.exe` | Normal kurulum — Başlat menüsüne ve masaüstüne kısayol ekler |
+| `Berichtsheft-1.2.0-portable.exe` | Kurulumsuz — çift tıkla çalışır, USB bellekten bile açılır |
 
 > **Windows SmartScreen uyarısı hakkında**
 > Dosyalar ücretli bir sertifikayla imzalanmadığı için Windows ilk açılışta
@@ -210,7 +213,7 @@ berichtsheft/
 │   ├── hooks/useApp    Durum, çeviri, bildirimler
 │   ├── i18n/           de, en, tr sözlükleri
 │   └── lib/            Hafta mantığı ve yardımcılar
-└── scripts/            Uygulama simgesini üreten betik
+└── scripts/            Uygulama simgesi, öz test, yedek, PDF ve arayüz kontrolleri
 ```
 
 Arayüz tarafında Node.js ve dosya erişimi **yoktur**. Her şey `preload.ts` içindeki dar
@@ -222,7 +225,8 @@ arayüze dokunmak gerekmez.
 
 ## Planlananlar
 
-- Birden fazla haftayı seçip tek dosyada dışa aktarma
+- Haftaları tek tek seçip tek dosyada dışa aktarma
+- Haftalık raporda bölüm başına saat
 - Üçüncü kayıt biçimi olarak aylık görünüm
 - Hazır metinlerin eğitim yılına göre ayrılması
 - macOS ve Linux paketleri

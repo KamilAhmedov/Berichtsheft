@@ -31,7 +31,8 @@ das Layout verrutscht, und am Ende füllt man drei Monate an einem Abend nach.
 
 Diese App macht daraus etwas Geradliniges: Woche auswählen, eintragen, fertig. Die App
 rechnet Kalenderwochen und Lehrjahre selbst aus, zeigt offene Wochen an und erzeugt auf
-Knopfdruck ein PDF im IHK-Stil.
+Knopfdruck ein PDF, das sich an der Musterempfehlung des BIBB für den
+Ausbildungsnachweis orientiert.
 
 ## Bildschirmfotos
 
@@ -57,7 +58,7 @@ Knopfdruck ein PDF im IHK-Stil.
     <td width="50%"><img src="docs/screenshots/06-pdf-modern.png" alt="PDF-Ausgabe im modernen Layout"></td>
   </tr>
   <tr>
-    <td align="center"><sub>PDF — klassisches Layout, an den IHK-Vordruck angelehnt</sub></td>
+    <td align="center"><sub>PDF — klassisches Layout, nach dem Aufbau des amtlichen Musters</sub></td>
     <td align="center"><sub>PDF — modernes Layout, klare Typografie</sub></td>
   </tr>
 </table>
@@ -65,16 +66,19 @@ Knopfdruck ein PDF im IHK-Stil.
 ## Funktionen
 
 - **Zwei Erfassungsarten**: täglich (eine Zeile je Arbeitstag, mit Urlaub/Krank/Feiertag) oder wöchentlich als Fließtext
-- **Wochenberichte** mit betrieblichen Tätigkeiten, Berufsschule und Unterweisungen — je mit Stundenangabe
+- **Wochenberichte** mit betrieblichen Tätigkeiten, Unterweisungen und Berufsschule — Stunden je Tag, die Wochensumme rechnet die App
 - **Kalenderwochen nach ISO 8601** — Zeitraum und Lehrjahr werden automatisch berechnet
 - **Lückenanzeige** — vergangene Wochen ohne Eintrag sind auf der Übersicht sofort sichtbar
-- **PDF-Export** in zwei Layouts: *Klassisch* (nüchtern, wie das gedruckte Formular) und *Modern*
+- **PDF-Export** in zwei Layouts: *Klassisch* (nüchtern, wie das gedruckte Formular) und *Modern* — einzelne Woche, ein Ausbildungsjahr, die aktuelle Auswahl oder alles
+- **Alle Angaben des Musters** (BIBB-Empfehlung Nr. 156): Name, Ausbildungsberuf, Ausbildungsabteilung, Ausbildungswoche, Nachweis-Nr., Bestätigungssatz und Unterschriftsfelder für Azubi und Ausbilder/in; Seitenzahlen in der Fußzeile
 - **Textbausteine** für wiederkehrende Tätigkeiten — einmal schreiben, per Klick einfügen
 - **Status je Woche**: Entwurf → Abgegeben → Unterschrieben
 - **Drei Sprachen**: Deutsch, English, Türkçe
 - **Helles und dunkles Design**, folgt auf Wunsch der Windows-Einstellung
+- **Tastenkürzel**: Strg+1 bis Strg+5 wechselt zwischen den Bereichen
 - **Export und Import** als eine JSON-Datei — Umzug auf einen anderen Rechner in zwei Schritten
-- **Automatische Sicherungen** — die letzten zehn Stände, in der App auflistbar und mit einem Klick zurückspielbar
+- **Automatische Sicherungen** — beim Start, sofern sich etwas geändert hat; die letzten zehn Stände sind in der App aufgelistet und mit einem Klick zurückspielbar
+- **Selbstheilung** — ist die Datenbank beschädigt, legt die App die Datei beiseite und spielt die neueste brauchbare Sicherung ein, statt abzustürzen
 - **Rechtschreibprüfung auf Deutsch**, Vorschläge per Rechtsklick
 
 ## Datenschutz
@@ -106,8 +110,8 @@ Unter [**Releases**](https://github.com/KamilAhmedov/Berichtsheft/releases) lieg
 
 | Datei | Wofür |
 | --- | --- |
-| `Berichtsheft-Setup-1.1.0.exe` | Normale Installation mit Startmenü-Eintrag und Desktop-Verknüpfung |
-| `Berichtsheft-1.1.0-portable.exe` | Ohne Installation — Doppelklick genügt, läuft auch vom USB-Stick |
+| `Berichtsheft-Setup-1.2.0.exe` | Normale Installation mit Startmenü-Eintrag und Desktop-Verknüpfung |
+| `Berichtsheft-1.2.0-portable.exe` | Ohne Installation — Doppelklick genügt, läuft auch vom USB-Stick |
 
 > **Hinweis zu Windows SmartScreen**
 > Die Installer sind nicht mit einem kostenpflichtigen Zertifikat signiert. Windows zeigt
@@ -215,7 +219,7 @@ berichtsheft/
 │   ├── hooks/useApp    Zustand, Übersetzungen, Meldungen
 │   ├── i18n/           Wörterbücher für de, en, tr
 │   └── lib/            Wochenlogik und Hilfsfunktionen
-└── scripts/            Erzeugt das App-Symbol ohne Bildbearbeitung
+└── scripts/            App-Symbol, Selbsttest, Prüfungen für Sicherungen, PDF und Oberfläche
 ```
 
 Der Renderer hat weder Node.js noch Dateizugriff. Alles läuft über die schmale
@@ -227,7 +231,8 @@ Cloud-Abgleich müsste nur diese Funktionen ersetzen, ohne die Oberfläche anzuf
 
 ## Geplant
 
-- Auswahl mehrerer Wochen für einen gemeinsamen Export
+- Freie Auswahl einzelner Wochen für einen gemeinsamen Export
+- Stunden je Abschnitt im wöchentlichen Bericht
 - Monatsansicht als dritte Erfassungsart
 - Textbausteine je Lehrjahr statt global
 - Pakete für macOS und Linux

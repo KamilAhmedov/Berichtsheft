@@ -36,7 +36,7 @@ const profile = {
   company: 'Beispiel GmbH',
   trainer: 'Sabine Schmidt',
   department: 'Softwareentwicklung',
-  startDate: '2026-09-01',
+  startDate: '2025-09-01',
   durationYears: 3,
 }
 
@@ -122,11 +122,21 @@ app.on('window-all-closed', () => {})
 async function snapshot(html, target) {
   const tmp = join(tmpdir(), 'bh-shot-' + randomUUID() + '.html')
   writeFileSync(tmp, html, 'utf-8')
-  const win = new BrowserWindow({ show: false, width: 794, height: 1123,
-    webPreferences: { javascript: false, sandbox: true } })
+  // Eine ganze A4-Seite samt Rand, ohne Scrollleiste: so sieht das Bild wie die
+  // erste Seite des PDFs aus und taugt auch fuer die README.
+  // Ein verstecktes Fenster darf nicht hoeher als der Bildschirm sein, daher
+  // wird die Seite auf 70 % verkleinert statt das Fenster zu vergroessern.
+  const ZOOM = 0.7
+  const width = Math.round(794 * ZOOM)
+  const height = Math.round(1123 * ZOOM)
+  const win = new BrowserWindow({ show: false, width, height, useContentSize: true,
+    webPreferences: { javascript: false, sandbox: true, zoomFactor: ZOOM } })
   try {
     await win.loadFile(tmp)
-    const image = await win.webContents.capturePage()
+    await win.webContents.insertCSS(
+      'html{background:#fff}body{padding:14mm 15mm 15mm}::-webkit-scrollbar{display:none}',
+    )
+    const image = await win.webContents.capturePage({ x: 0, y: 0, width, height })
     writeFileSync(target, image.toPNG())
   } finally {
     win.destroy()
