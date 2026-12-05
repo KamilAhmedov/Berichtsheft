@@ -13,12 +13,17 @@ export interface PdfLabels {
   subtitleDaily: string
 
   traineeName: string
+  occupation: string
+  company: string
   trainingYear: string
   trainingArea: string
   trainer: string
   weekFrom: string
   until: string
   period: string
+  calendarWeek: string
+  reportNo: string
+  totalHours: string
 
   blockCompany: string
   blockUnits: string
@@ -31,6 +36,8 @@ export interface PdfLabels {
   kind: string
   dayKinds: Record<DayKind, string>
 
+  /** Bestätigungssatz über den Unterschriften, wie im Muster der Kammern. */
+  confirm: string
   signTrainee: string
   signTrainer: string
 
@@ -44,12 +51,17 @@ export const PDF_LABELS: Record<Language, PdfLabels> = {
     subtitleDaily: '– täglich –',
 
     traineeName: 'Name des/der Auszubildenden',
+    occupation: 'Ausbildungsberuf',
+    company: 'Ausbildungsbetrieb',
     trainingYear: 'Ausbildungsjahr',
-    trainingArea: 'Ausbildungsbereich',
+    trainingArea: 'Ausbildungsabteilung',
     trainer: 'Ausbilder/in',
-    weekFrom: 'Ausbildungswoche vom',
+    weekFrom: 'vom',
     until: 'bis',
-    period: 'Berichtszeitraum',
+    period: 'Ausbildungswoche',
+    calendarWeek: 'Kalenderwoche',
+    reportNo: 'Nachweis-Nr.',
+    totalHours: 'Gesamtstunden',
 
     blockCompany: 'Betriebliche Tätigkeiten',
     blockUnits: 'Unterweisungen, betrieblicher Unterricht, sonstige Schulungen',
@@ -69,6 +81,8 @@ export const PDF_LABELS: Record<Language, PdfLabels> = {
       off: 'Frei',
     },
 
+    confirm:
+      'Durch die nachfolgenden Unterschriften wird die Richtigkeit und Vollständigkeit der obigen Angaben bestätigt.',
     signTrainee: 'Datum, Unterschrift Auszubildende/r',
     signTrainer: 'Datum, Unterschrift Ausbildende/r oder Ausbilder/in',
 
@@ -81,12 +95,17 @@ export const PDF_LABELS: Record<Language, PdfLabels> = {
     subtitleDaily: '– daily –',
 
     traineeName: 'Name of trainee',
+    occupation: 'Occupation',
+    company: 'Training company',
     trainingYear: 'Training year',
-    trainingArea: 'Training area',
+    trainingArea: 'Department',
     trainer: 'Trainer',
-    weekFrom: 'Training week from',
+    weekFrom: 'from',
     until: 'to',
-    period: 'Reporting period',
+    period: 'Training week',
+    calendarWeek: 'Calendar week',
+    reportNo: 'Record no.',
+    totalHours: 'Total hours',
 
     blockCompany: 'Work in the company',
     blockUnits: 'Instruction, in-house lessons, other training',
@@ -106,6 +125,7 @@ export const PDF_LABELS: Record<Language, PdfLabels> = {
       off: 'Day off',
     },
 
+    confirm: 'By signing below, the accuracy and completeness of the above information is confirmed.',
     signTrainee: 'Date, signature of trainee',
     signTrainer: 'Date, signature of employer or trainer',
 
@@ -118,12 +138,17 @@ export const PDF_LABELS: Record<Language, PdfLabels> = {
     subtitleDaily: '– günlük –',
 
     traineeName: 'Öğrencinin adı',
+    occupation: 'Meslek',
+    company: 'Eğitim firması',
     trainingYear: 'Eğitim yılı',
-    trainingArea: 'Eğitim alanı',
+    trainingArea: 'Bölüm',
     trainer: 'Eğitmen',
-    weekFrom: 'Eğitim haftası',
-    until: 'bitiş',
-    period: 'Rapor dönemi',
+    weekFrom: '',
+    until: '–',
+    period: 'Eğitim haftası',
+    calendarWeek: 'Takvim haftası',
+    reportNo: 'Kayıt no.',
+    totalHours: 'Toplam saat',
 
     blockCompany: 'Firmadaki çalışmalar',
     blockUnits: 'Eğitimler, firma içi dersler, diğer kurslar',
@@ -143,6 +168,7 @@ export const PDF_LABELS: Record<Language, PdfLabels> = {
       off: 'Tatil',
     },
 
+    confirm: 'Aşağıdaki imzalarla yukarıdaki bilgilerin doğru ve eksiksiz olduğu onaylanır.',
     signTrainee: 'Tarih, öğrenci imzası',
     signTrainer: 'Tarih, işveren veya eğitmen imzası',
 

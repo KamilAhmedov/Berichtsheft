@@ -26,7 +26,7 @@ import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { buildReportHtml, renderPdfToFile } from '${JSON.stringify(join(root, 'electron', 'pdf.ts')).slice(1, -1).replace(/\\\\/g, '/')}'
+import { buildReportHtml, footerTemplate, renderPdfToFile } from '${JSON.stringify(join(root, 'electron', 'pdf.ts')).slice(1, -1).replace(/\\\\/g, '/')}'
 
 const OUT = ${JSON.stringify(outDir)}
 
@@ -93,6 +93,27 @@ const turkish = {
   })),
 }
 
+// Grenzfälle: sehr viel Text, sieben Tage, ein Profil ohne Angaben.
+const LANG = 'Ein Satz, der die Seite fuellen soll und zeigt, was bei zu viel Text passiert. '
+const longWeekly = {
+  ...weekly,
+  id: '2026-KW16', isoWeek: 16, startDate: '2026-04-13', endDate: '2026-04-19',
+  company: LANG.repeat(60),
+  school: LANG.repeat(12),
+  instruction: '',
+}
+const sevenDays = {
+  ...daily,
+  id: '2026-KW17', isoWeek: 17, startDate: '2026-04-20', endDate: '2026-04-26',
+  days: Array.from({ length: 7 }, (_, i) => ({
+    date: '2026-04-' + String(20 + i),
+    kind: i === 6 ? 'off' : 'company',
+    text: i === 6 ? '' : LANG.repeat(i === 2 ? 5 : 1),
+    hours: i === 6 ? 0 : 8,
+  })),
+}
+const emptyProfile = { fullName: '', occupation: '', company: '', trainer: '', department: '', startDate: '', durationYears: 3 }
+
 // Ohne diesen Handler beendet Electron sich, sobald das erste Renderfenster
 // geschlossen wird — dann entstuende nur ein einziges PDF.
 app.on('window-all-closed', () => {})
@@ -122,13 +143,18 @@ app.whenReady().then(async () => {
     ['modern-multi', [daily, weekly], 'modern', 'en'],
     ['classic-switched', [switched], 'classic', 'de'],
     ['modern-switched', [switched], 'modern', 'de'],
+    ['classic-long', [longWeekly], 'classic', 'de'],
+    ['modern-long', [longWeekly], 'modern', 'de'],
+    ['classic-seven', [sevenDays], 'classic', 'de'],
+    ['modern-seven', [sevenDays], 'modern', 'de'],
+    ['classic-noprofile', [weekly], 'classic', 'de', emptyProfile],
   ]
 
   const log = []
-  for (const [name, entries, layout, lang] of cases) {
+  for (const [name, entries, layout, lang, who] of cases) {
     try {
-      const html = buildReportHtml(entries, profile, layout, lang)
-      await renderPdfToFile(html, join(OUT, name + '.pdf'))
+      const html = buildReportHtml(entries, who ?? profile, layout, lang)
+      await renderPdfToFile(html, join(OUT, name + '.pdf'), footerTemplate(who ?? profile, lang))
       await snapshot(html, join(OUT, name + '.png'))
       log.push('OK   ' + name)
     } catch (error) {

@@ -51,10 +51,16 @@ import {
 } from '@/lib/weeks'
 import { cn } from '@/lib/utils'
 
-const STATUS_VARIANT: Record<EntryStatus, 'secondary' | 'default' | 'success'> = {
+const STATUS_VARIANT: Record<EntryStatus, 'secondary' | 'info' | 'success'> = {
   draft: 'secondary',
-  submitted: 'default',
+  submitted: 'info',
   signed: 'success',
+}
+
+const STATUS_DOT: Record<EntryStatus, string> = {
+  draft: 'bg-muted-foreground/60',
+  submitted: 'bg-info',
+  signed: 'bg-success',
 }
 
 export function WeeksView({
@@ -64,7 +70,7 @@ export function WeeksView({
   pendingWeek: { isoYear: number; isoWeek: number } | null
   onPendingHandled: () => void
 }) {
-  const { t, locale, entries, profile, settings, toast } = useApp()
+  const { t, locale, entries, profile, settings, toast, errorText } = useApp()
 
   const [query, setQuery] = React.useState('')
   const [yearFilter, setYearFilter] = React.useState('all')
@@ -128,6 +134,8 @@ export function WeeksView({
     [entries],
   )
 
+  const savedEditing = editing ? entries.find((e) => e.id === editing.entry.id) : undefined
+
   async function exportPdf(ids: string[]) {
     if (ids.length === 0 && entries.length === 0) return
     setBusy(true)
@@ -144,7 +152,7 @@ export function WeeksView({
         })
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('errorGeneric'), 'error')
+      toast(errorText(error), 'error')
     }
     setBusy(false)
   }
@@ -225,7 +233,7 @@ export function WeeksView({
         </div>
 
         <Select value={yearFilter} onValueChange={setYearFilter}>
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-52">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -241,7 +249,7 @@ export function WeeksView({
         </Select>
 
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-44">
+          <SelectTrigger className="w-48">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -268,12 +276,12 @@ export function WeeksView({
               key={e.id}
               onClick={() => setEditing({ entry: e, isNew: false })}
               className={cn(
-                'flex w-full items-center gap-4 rounded-xl border bg-card p-4 text-left transition-colors',
+                'group flex w-full items-center gap-4 rounded-xl border bg-card px-4 py-3 text-left transition-colors',
                 'hover:border-primary/40 hover:bg-accent/40',
               )}
             >
-              <div className="w-16 shrink-0 text-center">
-                <div className="text-lg font-semibold leading-none">
+              <div className="flex h-12 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-secondary transition-colors group-hover:bg-primary/10">
+                <div className="text-lg font-semibold leading-none tabular-nums">
                   {String(e.isoWeek).padStart(2, '0')}
                 </div>
                 <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -298,7 +306,10 @@ export function WeeksView({
                 </div>
               </div>
 
-              <Badge variant={STATUS_VARIANT[e.status]}>{statusLabels[e.status]}</Badge>
+              <Badge variant={STATUS_VARIANT[e.status]}>
+                <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_DOT[e.status])} />
+                {statusLabels[e.status]}
+              </Badge>
             </button>
           ))}
         </div>
@@ -307,8 +318,11 @@ export function WeeksView({
       {editing && (
         <WeekEditor
           key={editing.entry.id}
-          entry={editing.entry}
-          isNew={editing.isNew}
+          // Den gespeicherten Stand nachreichen: speichert der Editor
+          // zwischendurch (etwa vor dem PDF-Export), gilt die Woche danach
+          // nicht mehr als „ungespeichert“ und nicht mehr als neu.
+          entry={savedEditing ?? editing.entry}
+          isNew={editing.isNew && !savedEditing}
           previous={previousOf(editing.entry)}
           onClose={() => setEditing(null)}
           onStep={(delta) => {

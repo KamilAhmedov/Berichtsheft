@@ -162,6 +162,9 @@ const de = {
   showInFolder: 'Im Ordner zeigen',
   errorGeneric: 'Etwas ist schiefgelaufen',
   errorInvalidBackup: 'Diese Datei ist kein gültiges Berichtsheft-Backup.',
+  errorFileLocked:
+    'Die Datei ist gerade geöffnet oder schreibgeschützt. Schließe sie (etwa im PDF-Betrachter) und versuche es noch einmal.',
+  errorInvalidEntry: 'Diese Woche hat kein gültiges Jahr oder keine gültige Kalenderwoche.',
   backupNagTitle: 'Zeit für ein Backup',
   backupNagText: 'Dein letztes Backup ist eine Weile her. Ein Export dauert zwei Klicks.',
   backupNagAction: 'Jetzt exportieren',
@@ -389,6 +392,9 @@ const en: Dict = {
   showInFolder: 'Show in folder',
   errorGeneric: 'Something went wrong',
   errorInvalidBackup: 'This file is not a valid Berichtsheft backup.',
+  errorFileLocked:
+    'The file is open elsewhere or read-only. Close it (for example in your PDF viewer) and try again.',
+  errorInvalidEntry: 'This week has no valid year or calendar week.',
   backupNagTitle: 'Time for a backup',
   backupNagText: 'Your last backup was a while ago. Exporting takes two clicks.',
   backupNagAction: 'Export now',
@@ -612,6 +618,9 @@ const tr: Dict = {
   showInFolder: 'Klasörde göster',
   errorGeneric: 'Bir şeyler ters gitti',
   errorInvalidBackup: 'Bu dosya geçerli bir Berichtsheft yedeği değil.',
+  errorFileLocked:
+    'Dosya şu anda başka bir programda açık ya da salt okunur. Kapatıp (örneğin PDF görüntüleyicide) tekrar dene.',
+  errorInvalidEntry: 'Bu haftanın geçerli bir yılı veya takvim haftası yok.',
   backupNagTitle: 'Yedek alma zamanı',
   backupNagText: 'Son yedeğinin üstünden zaman geçti. Dışa aktarmak iki tık sürüyor.',
   backupNagAction: 'Şimdi dışa aktar',

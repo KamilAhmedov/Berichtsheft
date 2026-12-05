@@ -1,11 +1,21 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, copyFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
+import { isoWeekStart, addDays, toISODate, weekId } from '../shared/dates'
 import type {
   AppSnapshot,
   BackupInfo,
   DayEntry,
+  DayKind,
   EntryMode,
   EntryStatus,
   Profile,
@@ -47,22 +57,106 @@ let db: Database.Database
 let dbPath = ''
 let backupDir = ''
 
+/**
+ * Was beim Start mit einer beschädigten Datenbank passiert ist. Der
+ * Hauptprozess zeigt es einmal an, damit niemand stillschweigend mit einem
+ * älteren Stand weiterarbeitet.
+ */
+export type StartupNotice =
+  | { kind: 'restored'; backup: string; quarantined: string }
+  | { kind: 'reset'; quarantined: string }
+
+let startupNotice: StartupNotice | null = null
+
+export function takeStartupNotice(): StartupNotice | null {
+  const notice = startupNotice
+  startupNotice = null
+  return notice
+}
+
 export function initDatabase(): void {
   const dataDir = join(app.getPath('userData'), 'data')
   backupDir = join(app.getPath('userData'), 'backups')
   mkdirSync(dataDir, { recursive: true })
   mkdirSync(backupDir, { recursive: true })
   dbPath = join(dataDir, 'berichtsheft.db')
+  startupNotice = null
 
   const isNew = !existsSync(dbPath)
-  db = new Database(dbPath)
-  // WAL ueberlebt Abstuerze und Stromausfaelle ohne beschaedigte Datei.
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
-
-  migrate()
+  try {
+    openDatabase()
+  } catch (error) {
+    // Nur echte Beschädigung wird repariert. Ist die Datei bloß gesperrt —
+    // etwa von einem Virenscanner —, wäre das Ersetzen durch eine ältere
+    // Sicherung ein Datenverlust. Dann lieber mit Fehlermeldung abbrechen.
+    if (!isDamaged(error)) throw error
+    recoverFromDamage(dataDir)
+    return
+  }
   if (isNew) seedDefaults()
   else rotateBackup()
+}
+
+/** Öffnet die Datenbank, prüft sie kurz und bringt das Schema auf den neuesten Stand. */
+function openDatabase(): void {
+  db = new Database(dbPath)
+  try {
+    // WAL ueberlebt Abstuerze und Stromausfaelle ohne beschaedigte Datei.
+    db.pragma('journal_mode = WAL')
+    db.pragma('foreign_keys = ON')
+    const check = db.pragma('quick_check', { simple: true })
+    if (check !== 'ok') {
+      throw Object.assign(new Error(`quick_check: ${String(check)}`), { code: 'SQLITE_CORRUPT' })
+    }
+    migrate()
+    // Ohne festgehaltenen Aenderungsstand legte jeder Start eine neue,
+    // inhaltsgleiche Sicherung an — bis zur ersten echten Aenderung.
+    if (!Number.isFinite(lastChangeAt())) touch()
+  } catch (error) {
+    try {
+      db.close()
+    } catch {
+      /* ignorieren */
+    }
+    throw error
+  }
+}
+
+function isDamaged(error: unknown): boolean {
+  const code = String((error as { code?: unknown } | null)?.code ?? '')
+  return code.startsWith('SQLITE_CORRUPT') || code === 'SQLITE_NOTADB'
+}
+
+/**
+ * Die Datenbank ist beschädigt: beiseitelegen (nicht löschen — vielleicht
+ * lässt sich noch etwas herausholen) und die neueste lesbare Sicherung
+ * einsetzen. Gibt es keine, startet die App leer.
+ */
+function recoverFromDamage(dataDir: string): void {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const quarantined = join(dataDir, `berichtsheft-defekt-${stamp}.db`)
+  for (const suffix of ['', '-wal', '-shm']) {
+    try {
+      if (existsSync(dbPath + suffix)) renameSync(dbPath + suffix, quarantined + suffix)
+    } catch {
+      /* Dann wird die Datei beim Kopieren ueberschrieben. */
+    }
+  }
+
+  for (const file of backupFiles().reverse()) {
+    try {
+      copyFileSync(join(backupDir, file), dbPath)
+      openDatabase()
+      startupNotice = { kind: 'restored', backup: file, quarantined }
+      return
+    } catch {
+      for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true })
+    }
+  }
+
+  openDatabase()
+  seedDefaults()
+  startupNotice = { kind: 'reset', quarantined }
 }
 
 function migrate(): void {
@@ -192,9 +286,13 @@ export function getSettings(): Settings {
   return getMeta('settings', DEFAULT_SETTINGS)
 }
 
+/**
+ * Einstellungen zaehlen bewusst nicht als inhaltliche Aenderung. Sonst
+ * loeste schon das Umschalten des Farbschemas eine neue Sicherung aus, und
+ * zehn solcher Starts verdraengten die Sicherungen mit echten Berichten.
+ */
 export function setSettings(settings: Settings): Settings {
   setMeta('settings', settings)
-  touch()
   return getSettings()
 }
 
@@ -225,6 +323,81 @@ function parseDays(raw: string): DayEntry[] {
     return Array.isArray(parsed) ? (parsed as DayEntry[]) : []
   } catch {
     return []
+  }
+}
+
+const DAY_KINDS: DayKind[] = ['company', 'school', 'vacation', 'sick', 'holiday', 'off']
+const STATUSES: EntryStatus[] = ['draft', 'submitted', 'signed']
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+const str = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+function normalizeDays(raw: unknown): DayEntry[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((d): d is Record<string, unknown> => typeof d === 'object' && d !== null)
+    .filter((d) => typeof d.date === 'string' && ISO_DATE.test(d.date))
+    .map((d) => {
+      const hours = Number(d.hours)
+      return {
+        date: d.date as string,
+        kind: DAY_KINDS.includes(d.kind as DayKind) ? (d.kind as DayKind) : 'company',
+        text: str(d.text),
+        hours: Number.isFinite(hours) ? Math.min(24, Math.max(0, hours)) : 0,
+      }
+    })
+}
+
+/**
+ * Bringt eine Woche aus fremder Quelle — Import, Sicherung, ältere Fassung —
+ * in eine Form, die sicher gespeichert werden kann. Fehlt ein Feld, gilt der
+ * Vorgabewert; nur ohne Jahr und Woche ist sie unbrauchbar.
+ *
+ * Die Kennung wird aus Jahr und Woche neu gebildet: die ganze App verlässt
+ * sich darauf, dass beides zusammenpasst.
+ */
+export function normalizeEntry(raw: unknown): WeekEntry | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const e = raw as Record<string, unknown>
+  const isoYear = Number(e.isoYear)
+  const isoWeek = Number(e.isoWeek)
+  if (!Number.isInteger(isoYear) || isoYear < 1900 || isoYear > 3000) return null
+  if (!Number.isInteger(isoWeek) || isoWeek < 1 || isoWeek > 53) return null
+
+  const monday = isoWeekStart(isoYear, isoWeek)
+  const trainingYear = Number(e.trainingYear)
+  return {
+    id: weekId(isoYear, isoWeek),
+    isoYear,
+    isoWeek,
+    startDate: ISO_DATE.test(str(e.startDate)) ? str(e.startDate) : toISODate(monday),
+    endDate: ISO_DATE.test(str(e.endDate)) ? str(e.endDate) : toISODate(addDays(monday, 6)),
+    trainingYear: Number.isInteger(trainingYear) ? Math.min(4, Math.max(1, trainingYear)) : 1,
+    mode: e.mode === 'daily' ? 'daily' : 'weekly',
+    company: str(e.company),
+    school: str(e.school),
+    instruction: str(e.instruction),
+    days: normalizeDays(e.days),
+    notes: str(e.notes),
+    status: STATUSES.includes(e.status as EntryStatus) ? (e.status as EntryStatus) : 'draft',
+    createdAt: str(e.createdAt),
+    updatedAt: str(e.updatedAt),
+  }
+}
+
+const FIELDS: Template['field'][] = ['company', 'school', 'instruction']
+
+function normalizeTemplate(raw: unknown): Template | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const t = raw as Record<string, unknown>
+  const id = str(t.id)
+  const text = str(t.text)
+  if (!id || !text) return null
+  return {
+    id,
+    title: str(t.title) || text.slice(0, 30),
+    field: FIELDS.includes(t.field as Template['field']) ? (t.field as Template['field']) : 'company',
+    text,
   }
 }
 
@@ -293,10 +466,12 @@ const UPSERT_ENTRY = `
 `
 
 export function saveEntry(entry: WeekEntry): WeekEntry {
+  const clean = normalizeEntry(entry)
+  if (!clean) throw new Error('INVALID_ENTRY')
   const now = new Date().toISOString()
-  db.prepare(UPSERT_ENTRY).run(toRowParams(entry, now))
+  db.prepare(UPSERT_ENTRY).run(toRowParams(clean, now))
   touch()
-  const row = db.prepare('SELECT * FROM entries WHERE id = ?').get(entry.id) as EntryRow
+  const row = db.prepare('SELECT * FROM entries WHERE id = ?').get(clean.id) as EntryRow
   return toEntry(row)
 }
 
@@ -339,7 +514,23 @@ export function snapshot(): AppSnapshot {
 }
 
 /** Ersetzt den gesamten Datenbestand — als eine Transaktion, also ganz oder gar nicht. */
-export function restore(data: AppSnapshot): AppSnapshot {
+export function restore(input: AppSnapshot): AppSnapshot {
+  // Unbrauchbare Einträge fallen heraus, statt den ganzen Import zu kippen.
+  const data: AppSnapshot = {
+    profile: { ...DEFAULT_PROFILE, ...(input.profile ?? {}) },
+    settings: { ...DEFAULT_SETTINGS, ...(input.settings ?? {}) },
+    entries: (Array.isArray(input.entries) ? input.entries : [])
+      .map(normalizeEntry)
+      .filter((e): e is WeekEntry => e !== null),
+    templates: (Array.isArray(input.templates) ? input.templates : [])
+      .map(normalizeTemplate)
+      .filter((t): t is Template => t !== null),
+  }
+  // Ein Import, der nichts Verwertbares enthaelt, soll den Bestand nicht leeren.
+  if (Array.isArray(input.entries) && input.entries.length > 0 && data.entries.length === 0) {
+    throw new Error('INVALID_BACKUP')
+  }
+
   rotateBackup()
   const run = db.transaction((d: AppSnapshot) => {
     db.prepare('DELETE FROM entries').run()
@@ -347,7 +538,7 @@ export function restore(data: AppSnapshot): AppSnapshot {
     const upsert = db.prepare(UPSERT_ENTRY)
     const now = new Date().toISOString()
     for (const e of d.entries) {
-      upsert.run(toRowParams({ ...e, days: e.days ?? [] }, e.updatedAt || now))
+      upsert.run(toRowParams(e, e.updatedAt || now))
     }
     // Wie beim Speichern einzelner Bausteine: kommt eine Kennung doppelt vor —
     // etwa in einer von Hand zusammengesetzten Sicherung —, gewinnt der spätere
@@ -482,6 +673,14 @@ export function rotateBackup(): void {
   removeStrayFiles()
 }
 
+/** "berichtsheft-2026-12-05T13-33-12-123Z.db" → "2026-12-05T13:33:12.123Z" */
+function backupTime(file: string): string {
+  const m = /(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/.exec(file)
+  if (!m) return ''
+  const iso = `${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`
+  return Number.isNaN(Date.parse(iso)) ? '' : iso
+}
+
 /**
  * Die vorhandenen Sicherungen mit Datum, Groesse und Anzahl der Wochen.
  * Jede Datei wird kurz lesend geoeffnet — bei zehn kleinen Dateien kostet
@@ -513,11 +712,13 @@ export function listBackups(): BackupInfo[] {
         }
       }
       let sizeBytes = 0
-      let createdAt = ''
+      // Der Zeitpunkt steht im Dateinamen. Die Aenderungszeit der Datei taugt
+      // nicht: Versiegeln und Kopieren unter Windows verschieben sie.
+      let createdAt = backupTime(file)
       try {
         const stat = statSync(path)
         sizeBytes = stat.size
-        createdAt = stat.mtime.toISOString()
+        if (!createdAt) createdAt = stat.mtime.toISOString()
       } catch {
         /* Datei ist verschwunden — dann bleibt es bei den Vorgaben. */
       }
@@ -537,8 +738,13 @@ export function restoreBackup(file: string): AppSnapshot {
   // Nur Dateien aus dem eigenen Ordner, keine Pfadangaben von aussen.
   if (!backupFiles().includes(file)) throw new Error('UNKNOWN_BACKUP')
 
-  const copy = new Database(join(backupDir, file), { readonly: true })
+  // Erst vollstaendig lesen, dann ersetzen. Ist die Sicherung kaputt, bleibt
+  // der aktuelle Bestand unberuehrt und es gibt eine verstaendliche Meldung
+  // statt einer SQLite-Fehlermeldung.
+  let snapshotFromBackup: AppSnapshot
+  let copy: Database.Database | undefined
   try {
+    copy = new Database(join(backupDir, file), { readonly: true, fileMustExist: true })
     const rows = copy
       .prepare('SELECT * FROM entries ORDER BY iso_year ASC, iso_week ASC')
       .all() as EntryRow[]
@@ -559,16 +765,25 @@ export function restoreBackup(file: string): AppSnapshot {
         return fallback
       }
     }
-
-    return restore({
+    // Sprache, Farbschema und Co. bleiben, wie sie gerade sind: zurueckgeholt
+    // werden die Berichte, nicht die Oberflaeche von damals.
+    snapshotFromBackup = {
       entries: rows.map(toEntry),
       templates,
       profile: parse('profile', DEFAULT_PROFILE),
-      settings: parse('settings', DEFAULT_SETTINGS),
-    })
+      settings: getSettings(),
+    }
+  } catch {
+    throw new Error('INVALID_BACKUP')
   } finally {
-    copy.close()
+    try {
+      copy?.close()
+    } catch {
+      /* ignorieren */
+    }
   }
+
+  return restore(snapshotFromBackup)
 }
 
 export function storageInfo(): StorageInfo {

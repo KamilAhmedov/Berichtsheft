@@ -268,7 +268,7 @@ export function WeekEditor({
   /** −1 oder +1: eine Woche zurück oder vor, ohne den Dialog zu verlassen. */
   onStep: (delta: number) => void
 }) {
-  const { t, locale, settings, saveEntry, removeEntry, toast } = useApp()
+  const { t, locale, settings, saveEntry, removeEntry, toast, errorText } = useApp()
   const [draft, setDraft] = React.useState<WeekEntry>(entry)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
   const [confirmDiscard, setConfirmDiscard] = React.useState(false)
@@ -396,7 +396,7 @@ export function WeekEditor({
         })
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('errorGeneric'), 'error')
+      toast(errorText(error), 'error')
     }
     setBusy(false)
   }

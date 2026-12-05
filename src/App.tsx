@@ -12,7 +12,7 @@ import { daysBetween } from '../shared/dates'
 
 /** Erinnert ans Backup, wenn der letzte Export zu lange her ist. */
 function useBackupReminder(): void {
-  const { ready, settings, entries, t, toast, saveSettings } = useApp()
+  const { ready, settings, entries, t, toast, saveSettings, errorText } = useApp()
   const shown = React.useRef(false)
 
   React.useEffect(() => {
@@ -28,14 +28,20 @@ function useBackupReminder(): void {
     toast(`${t('backupNagTitle')} — ${t('backupNagText')}`, 'info', {
       label: t('backupNagAction'),
       run: () => {
-        void window.api.exportBackup().then((path) => {
-          // Den Zeitstempel auch in der Oberfläche nachziehen, damit die
-          // Erinnerung nicht bis zum nächsten Start bestehen bleibt.
-          if (path) void saveSettings({ lastBackupAt: new Date().toISOString() })
-        })
+        window.api
+          .exportBackup()
+          .then((path) => {
+            // Den Zeitstempel auch in der Oberfläche nachziehen, damit die
+            // Erinnerung nicht bis zum nächsten Start bestehen bleibt.
+            if (path) {
+              void saveSettings({ lastBackupAt: new Date().toISOString() })
+              toast(t('toastBackupSaved'))
+            }
+          })
+          .catch((error: unknown) => toast(errorText(error), 'error'))
       },
     })
-  }, [ready, settings, entries.length, t, toast, saveSettings])
+  }, [ready, settings, entries.length, t, toast, saveSettings, errorText])
 }
 
 function Workspace() {

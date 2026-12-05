@@ -28,8 +28,9 @@ const posix = (p) => p.replace(/\\/g, '/')
 
 const harness = `
 import { app } from 'electron'
-import { writeFileSync, readdirSync, statSync, existsSync, appendFileSync } from 'node:fs'
+import { writeFileSync, readdirSync, statSync, existsSync, appendFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 
 app.setPath('userData', ${JSON.stringify(sandbox)})
 
@@ -138,7 +139,7 @@ async function run() {
 
     // listBackups öffnet jede Datei. Bleibt dabei ein Zugriff offen, lässt
     // sich die Datei unter Windows nicht mehr löschen und der Ordner wächst.
-    db.saveEntry(woche(90, 'Nachtrag'))
+    db.saveEntry(woche(48, 'Nachtrag'))
     warte(1100)
     db.rotateBackup()
     equal(sicherungen().length, 10, 'Nach dem Aufräumen')
@@ -209,6 +210,149 @@ async function run() {
     db.restoreBackup(neueste.file)
     assert(sicherungen().length >= Math.min(10, vorher), 'Sicherungen verschwunden')
     equal(sicherungen().length <= 10, true, 'Mehr als zehn Sicherungen')
+  })
+
+  /* -------------------------------------------- Fehlerfaelle der Sicherung -- */
+
+  const dbDatei = join(${JSON.stringify(sandbox)}, 'data', 'berichtsheft.db')
+  const dataDir = join(${JSON.stringify(sandbox)}, 'data')
+
+  check('Einstellungen allein lösen keine neue Sicherung aus', () => {
+    // Erst den Stand der vorigen Prüfung sichern, dann nur Einstellungen ändern.
+    warte(1100)
+    db.rotateBackup()
+    const vorher = sicherungen().slice()
+    db.setSettings({ ...db.getSettings(), theme: 'dark', lastBackupAt: new Date().toISOString() })
+    warte(1100)
+    db.rotateBackup()
+    equal(sicherungen().join(','), vorher.join(','), 'Sicherungen haben sich geändert')
+  })
+
+  check('Der Zeitpunkt einer Sicherung kommt aus ihrem Namen', () => {
+    for (const b of db.listBackups()) {
+      const m = /([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2})-([0-9]{2})-([0-9]{2})-([0-9]{3})Z/.exec(b.file)
+      assert(m, 'Unerwarteter Dateiname ' + b.file)
+      const erwartet = m[1] + 'T' + m[2] + ':' + m[3] + ':' + m[4] + '.' + m[5] + 'Z'
+      equal(b.createdAt, erwartet, 'Zeitpunkt von ' + b.file)
+    }
+  })
+
+  check('Zurückspielen behält Sprache und Farbschema', () => {
+    db.setSettings({ ...db.getSettings(), language: 'tr', theme: 'light' })
+    const neueste = db.listBackups()[0]
+    const zurueck = db.restoreBackup(neueste.file)
+    equal(zurueck.settings.language, 'tr', 'Sprache')
+    equal(zurueck.settings.theme, 'light', 'Farbschema')
+  })
+
+  check('Eine kaputte Sicherung lässt den Bestand unberührt', () => {
+    const vorher = db.listEntries().length
+    const kaputt = join(backupDir, 'berichtsheft-2099-01-01T00-00-00-000Z.db')
+    writeFileSync(kaputt, 'keine Datenbank')
+    let meldung = ''
+    try {
+      db.restoreBackup('berichtsheft-2099-01-01T00-00-00-000Z.db')
+    } catch (error) {
+      meldung = error.message
+    }
+    rmSync(kaputt, { force: true })
+    equal(meldung, 'INVALID_BACKUP', 'Fehlermeldung')
+    equal(db.listEntries().length, vorher, 'Anzahl der Wochen')
+  })
+
+  check('Ein Import ohne brauchbare Wochen leert den Bestand nicht', () => {
+    const snap = db.snapshot()
+    let meldung = ''
+    try {
+      db.restore({ ...snap, entries: [{ quatsch: true }, { isoYear: 'abc', isoWeek: 99 }] })
+    } catch (error) {
+      meldung = error.message
+    }
+    equal(meldung, 'INVALID_BACKUP', 'Fehlermeldung')
+    equal(db.listEntries().length, snap.entries.length, 'Anzahl der Wochen')
+  })
+
+  check('Unbrauchbare Wochen fallen beim Import heraus, der Rest kommt an', () => {
+    const snap = db.snapshot()
+    const zurueck = db.restore({
+      ...snap,
+      entries: [{ ...woche(7, 'gut'), status: 'gibtsnicht', days: [{ date: '2026-03-16', kind: 'x', hours: 99, text: 5 }] }, { isoWeek: 3 }],
+    })
+    equal(zurueck.entries.length, 1, 'Anzahl')
+    equal(zurueck.entries[0].status, 'draft', 'Status')
+    equal(zurueck.entries[0].days[0].hours, 24, 'Stunden gedeckelt')
+    equal(zurueck.entries[0].days[0].kind, 'company', 'Art des Tages')
+    equal(zurueck.entries[0].days[0].text, '', 'Text des Tages')
+    db.restore(snap)
+  })
+
+  check('Ein Start ohne festgehaltenen Änderungsstand sichert nur einmal', () => {
+    db.closeDatabase()
+    const roh = new Database(dbDatei)
+    roh.prepare("DELETE FROM meta WHERE key IN ('lastChangeAt', 'backedUpChangeAt')").run()
+    roh.close()
+    db.initDatabase()
+    const nachErstem = sicherungen().join(',')
+    for (let i = 0; i < 3; i++) {
+      db.closeDatabase()
+      warte(1100)
+      db.initDatabase()
+    }
+    equal(sicherungen().join(','), nachErstem, 'Weitere Starts haben gesichert')
+  })
+
+  check('Eine beschädigte Datenbank wird aus der neuesten Sicherung wiederhergestellt', () => {
+    db.saveEntry(woche(52, 'vor dem Schaden'))
+    warte(1100)
+    db.rotateBackup()
+    db.closeDatabase()
+
+    writeFileSync(dbDatei, Buffer.alloc(16384, 7))
+    rmSync(dbDatei + '-wal', { force: true })
+    rmSync(dbDatei + '-shm', { force: true })
+
+    db.initDatabase()
+    const hinweis = db.takeStartupNotice()
+    assert(hinweis, 'Kein Hinweis für die Oberfläche')
+    equal(hinweis.kind, 'restored', 'Art des Hinweises')
+    assert(existsSync(hinweis.quarantined), 'Die beschädigte Datei wurde nicht aufgehoben')
+    const woche52 = db.listEntries().find((e) => e.id === '2026-KW52')
+    assert(woche52, 'Die gesicherte Woche fehlt')
+    equal(woche52.company, 'vor dem Schaden', 'Inhalt')
+    equal(db.takeStartupNotice(), null, 'Der Hinweis kommt nur einmal')
+  })
+
+  check('Ohne brauchbare Sicherung startet die App leer statt abzustürzen', () => {
+    db.closeDatabase()
+    writeFileSync(dbDatei, Buffer.alloc(16384, 9))
+    for (const f of sicherungen()) writeFileSync(join(backupDir, f), 'kaputt')
+    db.initDatabase()
+    const hinweis = db.takeStartupNotice()
+    equal(hinweis && hinweis.kind, 'reset', 'Art des Hinweises')
+    equal(db.listEntries().length, 0, 'Wochen')
+    const defekt = readdirSync(dataDir).filter((f) => f.startsWith('berichtsheft-defekt-') && f.endsWith('.db'))
+    equal(defekt.length, 2, 'Beide beschädigten Dateien liegen noch da')
+  })
+
+  check('Eine gesperrte Datenbank wird nicht ersetzt', () => {
+    // Kein Schaden, nur kein Zugriff: dann darf nichts umbenannt werden.
+    db.saveEntry(woche(30, 'bleibt'))
+    db.closeDatabase()
+    const sperre = new Database(dbDatei)
+    sperre.exec('BEGIN EXCLUSIVE')
+    let fehler = null
+    try {
+      db.initDatabase()
+    } catch (error) {
+      fehler = error
+    }
+    sperre.exec('ROLLBACK')
+    sperre.close()
+    const defekt = readdirSync(dataDir).filter((f) => f.startsWith('berichtsheft-defekt-') && f.endsWith('.db'))
+    equal(defekt.length, 2, 'Eine gesunde Datei wurde beiseitegelegt')
+    if (!fehler) db.closeDatabase()
+    db.initDatabase()
+    assert(db.listEntries().some((e) => e.id === '2026-KW30'), 'Die Woche ist verloren')
   })
 
   writeFileSync(${JSON.stringify(posix(resultFile))}, JSON.stringify(results, null, 2))

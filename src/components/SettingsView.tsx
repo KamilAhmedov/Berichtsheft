@@ -53,7 +53,7 @@ function Row({
 }
 
 export function SettingsView() {
-  const { t, locale, settings, saveSettings, applySnapshot, toast } = useApp()
+  const { t, locale, settings, saveSettings, applySnapshot, toast, errorText } = useApp()
   const [info, setInfo] = React.useState<StorageInfo | null>(null)
   const [confirmImport, setConfirmImport] = React.useState(false)
   const [backups, setBackups] = React.useState<BackupInfo[] | null>(null)
@@ -81,7 +81,7 @@ export function SettingsView() {
         })
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('errorGeneric'), 'error')
+      toast(errorText(error), 'error')
     }
     setBusy(false)
     refreshInfo()
@@ -97,8 +97,7 @@ export function SettingsView() {
         toast(t('toastImported'))
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : ''
-      toast(message === 'INVALID_BACKUP' ? t('errorInvalidBackup') : message, 'error')
+      toast(errorText(error), 'error')
     }
     setBusy(false)
     refreshInfo()
@@ -108,7 +107,7 @@ export function SettingsView() {
     try {
       setBackups(await window.api.listBackups())
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('errorGeneric'), 'error')
+      toast(errorText(error), 'error')
     }
   }
 
@@ -120,7 +119,7 @@ export function SettingsView() {
       toast(t('backupsRestored'))
       setBackups(null)
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('errorGeneric'), 'error')
+      toast(errorText(error), 'error')
     }
     setBusy(false)
     refreshInfo()
@@ -192,7 +191,7 @@ export function SettingsView() {
                 key={mode.value}
                 onClick={() => saveSettings({ entryMode: mode.value })}
                 className={cn(
-                  'rounded-lg border p-4 text-left transition-colors',
+                  'flex flex-col items-start justify-start rounded-lg border p-4 text-left transition-colors',
                   settings.entryMode === mode.value
                     ? 'border-primary bg-primary/5 ring-1 ring-primary'
                     : 'hover:bg-accent/40',
@@ -215,7 +214,7 @@ export function SettingsView() {
                 key={layout.value}
                 onClick={() => saveSettings({ pdfLayout: layout.value })}
                 className={cn(
-                  'rounded-lg border p-4 text-left transition-colors',
+                  'flex flex-col items-start justify-start rounded-lg border p-4 text-left transition-colors',
                   settings.pdfLayout === layout.value
                     ? 'border-primary bg-primary/5 ring-1 ring-primary'
                     : 'hover:bg-accent/40',

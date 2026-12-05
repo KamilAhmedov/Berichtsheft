@@ -1,9 +1,9 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import * as db from './db'
-import { buildReportHtml, renderPdfToFile } from './pdf'
+import { buildReportHtml, footerTemplate, renderPdfToFile } from './pdf'
 import type {
   AppSnapshot,
   BackupFile,
@@ -31,19 +31,39 @@ app.commandLine.appendSwitch('disk-cache-size', String(8 * 1024 * 1024))
 
 let mainWindow: BrowserWindow | null = null
 
-const TITLEBAR_LIGHT = { color: '#ffffff', symbolColor: '#334155', height: 40 }
-const TITLEBAR_DARK = { color: '#0f172a', symbolColor: '#cbd5e1', height: 40 }
+/** Muss zu --background in src/index.css passen, sonst sieht man einen Rand um die Fensterknöpfe. */
+const BG_LIGHT = '#ffffff'
+const BG_DARK = '#111113'
+const TITLEBAR_LIGHT = { color: BG_LIGHT, symbolColor: '#52525b', height: 40 }
+const TITLEBAR_DARK = { color: BG_DARK, symbolColor: '#a1a1aa', height: 40 }
+
+/**
+ * Dunkel oder hell schon beim Öffnen des Fensters — nach der Einstellung der
+ * App, nicht nur nach Windows. Sonst blitzt bei „Dunkel“ auf hellem System
+ * kurz ein weißes Fenster auf.
+ */
+function startsDark(): boolean {
+  try {
+    const theme = db.getSettings().theme
+    if (theme === 'dark') return true
+    if (theme === 'light') return false
+  } catch {
+    /* Ohne Einstellungen gilt Windows. */
+  }
+  return nativeTheme.shouldUseDarkColors
+}
 
 function createWindow(): void {
+  const dark = startsDark()
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 780,
     minWidth: 900,
     minHeight: 620,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f172a' : '#ffffff',
+    backgroundColor: dark ? BG_DARK : BG_LIGHT,
     titleBarStyle: 'hidden',
-    titleBarOverlay: nativeTheme.shouldUseDarkColors ? TITLEBAR_DARK : TITLEBAR_LIGHT,
+    titleBarOverlay: dark ? TITLEBAR_DARK : TITLEBAR_LIGHT,
     icon: join(__dirname, '../../resources/icon.png'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -53,7 +73,10 @@ function createWindow(): void {
     },
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show()
+    showStartupNotice()
+  })
 
   registerContextMenu()
   applySpellCheckLanguage()
@@ -69,6 +92,70 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+}
+
+/* ------------------------------------------------------- Startmeldung ---- */
+
+const NOTICE_TEXT: Record<string, { title: string; restored: string; reset: string; kept: string }> = {
+  de: {
+    title: 'Datenbank war beschädigt',
+    restored: 'Die Datenbank ließ sich nicht mehr lesen. Die App hat die neueste Sicherung eingesetzt — bitte prüfe, ob die letzten Wochen vollständig sind.',
+    reset: 'Die Datenbank ließ sich nicht mehr lesen, und es gab keine brauchbare Sicherung. Die App startet leer. Ein Export (JSON) lässt sich unter Einstellungen → Daten importieren.',
+    kept: 'Die beschädigte Datei wurde nicht gelöscht, sondern liegt hier:',
+  },
+  en: {
+    title: 'Database was damaged',
+    restored: 'The database could no longer be read. The app has put the newest backup in place — please check that the latest weeks are complete.',
+    reset: 'The database could no longer be read and no usable backup was found. The app starts empty. An exported JSON file can be imported under Settings → Data.',
+    kept: 'The damaged file was not deleted; it is here:',
+  },
+  tr: {
+    title: 'Veritabanı bozulmuştu',
+    restored: 'Veritabanı okunamadı. Uygulama en yeni yedeği yerine koydu — lütfen son haftaların eksiksiz olup olmadığını kontrol et.',
+    reset: 'Veritabanı okunamadı ve kullanılabilir bir yedek bulunamadı. Uygulama boş başlıyor. Dışa aktarılmış bir JSON dosyası Ayarlar → Veriler altından içe aktarılabilir.',
+    kept: 'Bozuk dosya silinmedi, burada duruyor:',
+  },
+}
+
+/** Einmalig nach dem Start: wurde die Datenbank aus einer Sicherung wiederhergestellt? */
+function showStartupNotice(): void {
+  const notice = db.takeStartupNotice()
+  if (!notice || !mainWindow) return
+  const text = NOTICE_TEXT[db.getSettings().language] ?? NOTICE_TEXT.de
+  void dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: text.title,
+    message: text.title,
+    detail: `${notice.kind === 'restored' ? text.restored : text.reset}
+
+${text.kept}
+${notice.quarantined}`,
+  })
+}
+
+/* ---------------------------------------------------------- Dateien ---- */
+
+/**
+ * Schreibt erst in eine Nachbardatei und benennt dann um. Bricht das
+ * Schreiben ab — voller Stick, abgezogenes Laufwerk —, bleibt eine
+ * vorhandene ältere Datei heil statt halb überschrieben.
+ */
+async function writeFileSafely(target: string, data: string | Buffer): Promise<void> {
+  const temp = `${target}.${process.pid}.tmp`
+  try {
+    await writeFile(temp, data)
+    await rename(temp, target)
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined)
+    throw toFriendlyFileError(error)
+  }
+}
+
+/** Eine im PDF-Betrachter geöffnete Datei lässt sich unter Windows nicht überschreiben. */
+function toFriendlyFileError(error: unknown): unknown {
+  const code = (error as { code?: string } | null)?.code
+  if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') return new Error('FILE_LOCKED')
+  return error
 }
 
 /* -------------------------------------------------- Rechtschreibpruefung ---- */
@@ -188,7 +275,7 @@ function registerIpc(): void {
 
   handle<void>('theme:set', (isDark: boolean) => {
     mainWindow?.setTitleBarOverlay?.(isDark ? TITLEBAR_DARK : TITLEBAR_LIGHT)
-    mainWindow?.setBackgroundColor(isDark ? '#0f172a' : '#ffffff')
+    mainWindow?.setBackgroundColor(isDark ? BG_DARK : BG_LIGHT)
   })
 
   /* --------------------------------------------------------- Export/Import - */
@@ -214,7 +301,7 @@ function registerIpc(): void {
       app: `Berichtsheft ${app.getVersion()}`,
       ...snap,
     }
-    await writeFile(filePath, JSON.stringify(payload, null, 2), 'utf-8')
+    await writeFileSafely(filePath, JSON.stringify(payload, null, 2))
     db.setSettings({ ...db.getSettings(), lastBackupAt: new Date().toISOString() })
     return filePath
   })
@@ -227,9 +314,15 @@ function registerIpc(): void {
     })
     if (canceled || !filePaths[0]) return null
 
-    const raw = await readFile(filePaths[0], 'utf-8')
-    const parsed = JSON.parse(raw) as Partial<BackupFile>
-    if (parsed.format !== 'berichtsheft-backup' || !Array.isArray(parsed.entries)) {
+    let parsed: Partial<BackupFile>
+    try {
+      // Ein Byte-Order-Mark am Anfang (Editor unter Windows) bricht JSON.parse.
+      const raw = (await readFile(filePaths[0], 'utf-8')).replace(/^\uFEFF/, '')
+      parsed = JSON.parse(raw) as Partial<BackupFile>
+    } catch {
+      throw new Error('INVALID_BACKUP')
+    }
+    if (parsed?.format !== 'berichtsheft-backup' || !Array.isArray(parsed.entries)) {
       throw new Error('INVALID_BACKUP')
     }
 
@@ -266,7 +359,11 @@ function registerIpc(): void {
     if (canceled || !filePath) return null
 
     const html = buildReportHtml(selected, profile, req.layout, req.language)
-    await renderPdfToFile(html, filePath)
+    try {
+      await renderPdfToFile(html, filePath, footerTemplate(profile, req.language))
+    } catch (error) {
+      throw toFriendlyFileError(error)
+    }
     return filePath
   })
 
@@ -279,15 +376,29 @@ function registerIpc(): void {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('de.berichtsheft.app')
-  db.initDatabase()
+  try {
+    db.initDatabase()
+  } catch (error) {
+    // Ohne Datenbank gibt es nichts anzuzeigen. Lieber klar abbrechen als ein
+    // Fenster, in dem jedes Speichern scheitert.
+    const message = error instanceof Error ? error.message : String(error)
+    dialog.showErrorBox(
+      'Berichtsheft',
+      `Die Datenbank konnte nicht geöffnet werden.
+
+${message}
+
+Ist die App vielleicht noch in einem anderen Fenster geöffnet?`,
+    )
+    app.quit()
+    return
+  }
   registerIpc()
   createWindow()
 
-  nativeTheme.on('updated', () => {
-    mainWindow?.setTitleBarOverlay?.(
-      nativeTheme.shouldUseDarkColors ? TITLEBAR_DARK : TITLEBAR_LIGHT,
-    )
-  })
+  // Kein eigener Handler fuer nativeTheme: die Oberflaeche meldet ueber
+  // 'theme:set', welches Schema gerade gilt. Ein Handler hier hat bei fest
+  // eingestelltem Schema die Fensterknoepfe nach Windows umgefaerbt.
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

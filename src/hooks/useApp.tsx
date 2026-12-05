@@ -36,6 +36,9 @@ interface AppContextValue extends AppSnapshot {
   removeTemplate: (id: string) => Promise<void>
   applySnapshot: (snapshot: AppSnapshot) => void
 
+  /** Macht aus einem Fehler der Hauptseite einen Satz in der gewählten Sprache. */
+  errorText: (error: unknown) => string
+
   toasts: Toast[]
   toast: (message: string, kind?: ToastKind, action?: Toast['action']) => void
   dismissToast: (id: string) => void
@@ -63,6 +66,21 @@ const EMPTY: AppSnapshot = {
   },
   entries: [],
   templates: [],
+}
+
+/** Kennungen, die der Hauptprozess statt einer Meldung schickt. */
+const ERROR_KEYS: Record<string, TranslationKey> = {
+  INVALID_BACKUP: 'errorInvalidBackup',
+  UNKNOWN_BACKUP: 'errorInvalidBackup',
+  FILE_LOCKED: 'errorFileLocked',
+  INVALID_ENTRY: 'errorInvalidEntry',
+}
+
+function translateError(error: unknown, language: Language): string {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  const key = ERROR_KEYS[message]
+  if (key) return DICTS[language][key]
+  return message || DICTS[language].errorGeneric
 }
 
 /** Beobachtet die Windows-Einstellung „Dunkler Modus“. */
@@ -130,8 +148,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         await run()
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        toast(message === 'INVALID_BACKUP' ? DICTS[language].errorInvalidBackup : message, 'error')
+        toast(translateError(error, language), 'error')
       }
     },
     [language, toast],
@@ -143,6 +160,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     t,
     locale: LOCALES[language],
     isDark,
+    errorText: (error) => translateError(error, language),
     toasts,
     toast,
     dismissToast,

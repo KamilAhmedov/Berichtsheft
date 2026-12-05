@@ -167,10 +167,16 @@ app.whenReady().then(async () => {
     show: false,
     width: 1280,
     height: 860,
-    webPreferences: { preload: ${JSON.stringify(posix(preloadPath))}, sandbox: false },
+    // Ohne das drosselt Chromium das unsichtbare Fenster: Übergänge bleiben
+    // mittendrin stehen und die Bilder zeigen halbe Zustände.
+    webPreferences: { preload: ${JSON.stringify(posix(preloadPath))}, sandbox: false, backgroundThrottling: false },
+    paintWhenInitiallyHidden: true,
   })
 
   await win.loadFile(${JSON.stringify(posix(renderer))})
+  // Ein unsichtbares Fenster spielt Übergänge nicht zu Ende; ohne sie zeigen
+  // die Bilder den Endzustand statt eines halb eingeblendeten.
+  await win.webContents.insertCSS("*,*::before,*::after{animation:none!important;transition:none!important}")
   await new Promise((r) => setTimeout(r, 2500))
 
   const views = ['Übersicht', 'Wochen', 'Textbausteine', 'Profil', 'Einstellungen']
